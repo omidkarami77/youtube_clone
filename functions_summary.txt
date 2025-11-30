@@ -1,0 +1,163 @@
+خلاصه توابع و اجزای کد - پروژه Youtube Clone
+
+راهنما: در این فایل شرح کلی برای تمام کلاس‌ها، فانکشن‌ها و ویجت‌ها آورده شده و کتابخانه‌ها/پکیج‌های استفاده‌شده ذکر شده‌اند.
+
+**فایل**: lib/main.dart
+- `main()` : تنظیم `SystemChrome.setSystemUIOverlayStyle` برای شفاف‌سازی نوار وضعیت و سپس اجرای برنامه با `runApp(const MyApp())`.
+- کلاس `MyApp` (StatelessWidget): متد `build` یک `MaterialApp` بازمی‌گرداند که تم تاریک، عنوان و صفحه اصلی (`HomePage`) را تنظیم می‌کند.
+
+استفاده شده: `flutter/material.dart`, `flutter/services.dart`.
+
+**فایل**: lib/heper.dart
+- کلاس `Helper`:
+  - `static Future<T?> handleRequest<T>(Future<T> Function() action)` : یک wrapper عمومی برای فراخوانی `action` با `try/catch` و چاپ خطا با `debugPrint`. در صورت بروز خطا مقدار `null` برمی‌گرداند. برای کاهش تکرار کد و مدیریت امن درخواست‌ها در سراسر اپ استفاده می‌شود.
+
+استفاده شده: `flutter/material.dart` (برای `debugPrint`).
+
+**فایل**: lib/models/video_model.dart
+- کلاس `VideoModel` : مدل داده‌ای برای ویدیو شامل فیلدها (`id`, `title`, `thumbnailUrl`, `channelTitle`, `viewCount`, `publishedTime`, `channelAvatarUrl`, `duration`, `channelId`).
+- `static Future<VideoModel?> fromJson(Map<String, dynamic> json)` : تبدیل JSON دریافتی از API به `VideoModel`.
+  - پردازش `snippet`, `statistics`, `contentDetails`.
+  - استخراج `videoId` با توجه به اینکه `json['id']` ممکن است `String` یا `Map` باشد.
+  - محاسبه‌ی `viewCount` در قالب‌هایی مانند `1.2M` یا `3.4K` یا `123 views`.
+  - استخراج `duration` از فرمت ISO 8601 (مثل `PT1H2M3S`) با `RegExp` و تبدیل به رشته قابل نمایش (`HH:MM:SS` یا `MM:SS`).
+  - فراخوانی `_getTimeAgo` برای تبدیل `publishedAt` به متن نسبی (مثلاً `2 days ago`).
+  - توجه: اگر `contentDetails['duration']` موجود نباشد این متد در حال حاضر `null` برمی‌گرداند (رفتاری که ممکن است ناخواسته باشد).
+- `static Future<String?> _getTimeAgo(String publishedAt)` : محاسبه‌ی زمان گذشته (سال/ماه/روز/ساعت/دقیقه) نسبت به زمان حال و برگرداندن رشته متناظر.
+
+استفاده شده: داخلی (`Helper.handleRequest`) و `RegExp`/`DateTime`.
+
+**فایل**: lib/models/channel_model.dart
+- کلاس `ChannelModel` : فیلدهای کانال شامل `id`, `title`, `handle`, `description`, `thumbnailUrl`, `bannerUrl`, `subscriberCount`, `videoCount`, `isVerified`, `links`.
+- `factory ChannelModel.fromJson(Map<String, dynamic> json)` : تبدیل JSON کانال به مدل:
+  - خواندن `snippet`, `statistics`, `brandingSettings`.
+  - فرمت کردن `subscriberCount` به `M`/`K` در صورت لزوم.
+
+استفاده شده: فقط هسته دامنه مدل (کتابخانه‌ای برای تبدیل JSON استفاده نشده؛ کار با Map دستی است).
+
+**فایل**: lib/services/youtube_api_service.dart
+- کلاس `YoutubeApiService` : سرویس تعامل با YouTube Data API v3.
+  - فیلدها: `_baseUrl`, `_apiKey` (کلید به صورت ثابت در کد قرار گرفته)، `_nextPageToken` برای pagination.
+- `Future<List<VideoModel>> fetchVideos({String query = '', String? pageToken, int maxResults = 10})` :
+  - اگر `query` خالی باشد از endpoint `videos?chart=mostPopular` استفاده می‌کند و در غیر اینصورت از endpoint `search` برای جستجو.
+  - درخواست با `http.get(uri)` انجام می‌شود (پکیج `http`).
+  - پاسخ JSON را پارس کرده و `items` را به `VideoModel` تبدیل می‌کند. در حالت `search` برای هر آیتم ابتدا `videoId` استخراج و سپس جزئیات آن و تبدیل از طریق `VideoModel.fromJson` انجام می‌شود.
+  - مقدار `_nextPageToken` را تنظیم می‌کند.
+  - نکته: در رشته URL چند اشتباه/typo وجود دارد (مثلاً `pageTpken` به جای `pageToken` و مقدار pageToken بدون `=` الحاق شده). این می‌تواند باعث اشکال در pagination شود.
+- `String? get nextPageToken` : getter ساده برای مقدار بعدی صفحه.
+- `Future<Map<String, dynamic>> getVideoDetails(String videoId)` : گرفتن جزئیات ویدیو (`part=snippet,statistics,contentDetails`) و برگرداندن اولین آیتم یا `null`.
+- `Future<List<Map<String, dynamic>>> fetchComments(String videoId)` : گرفتن کامنت‌ها از `commentThreads` و تبدیل آن‌ها به لیستی از Map با کلیدهای `author`, `authorProfileImage`, `text`, `likeCount`, `publishedAt`.
+- `Future<ChannelModel?> fetchChannelDetails(String channelId)` : گرفتن جزئیات کانال و تبدیل با `ChannelModel.fromJson`.
+- `Future<List<VideoModel>> fetchChannelVideos(String channelId)` : جستجوی ویدیوهای یک کانال و بازگرداندن لیست `VideoModel` پس از فراخوانی `getVideoDetails` برای هر `videoId`.
+
+استفاده شده: `dart:convert`, `package:http/http.dart` (aliased as `http`), `Helper.handleRequest`, مدل‌های `VideoModel` و `ChannelModel`.
+
+نکته‌های مهم امنیتی/عملیاتی:
+- `API key` داخل کد هاردکد شده است؛ بهتر است در متغیرهای محیطی یا فایل‌های امن نگهداری شود.
+- برخی URLها دارای typo بوده و ممکن است رفتار درست pagination را مختل کنند.
+
+**فایل**: lib/widgets/botttom_navigation_bar.dart
+- `BottomNavigationBarWidget` (StatelessWidget): متد `build` یک `BottomNavigationBar` با 5 آیتم برمی‌گرداند (Home, Shorts, Add, Subscription, You).
+
+استفاده شده: `flutter/material.dart`.
+
+**فایل**: lib/widgets/video_list_widget.dart
+- `VideoListWidget` (StatelessWidget): پذیرنده `videos: List<VideoModel>`, `isLoading: bool`, `onVideoSelected: ValueChanged<VideoModel>`.
+  - اگر `isLoading` باشد، `CircularProgressIndicator` نشان می‌دهد.
+  - در غیر اینصورت، برای هر `VideoModel` یک کارت شامل تصویر بندانگشتی، مدت زمان، آواتار کانال، عنوان و زیرعنوان (کانال • بازدید • زمان انتشار) می‌سازد.
+  - هنگام تاچ روی ویدیو `onVideoSelected(video)` اجرا می‌شود.
+
+استفاده شده: `flutter/material.dart`, `VideoModel`.
+
+**فایل**: lib/widgets/yt_appbar.dart
+- `YoutubeAppbar` (StatelessWidget, PreferredSizeWidget): `AppBar` سفارشی شامل لوگوی یوتیوب، عنوان، آیکون‌های cast، notifications و search.
+  - زمانی که آیکون جستجو فشرده شود از `Navigator.push` صفحه `SearchPage` را باز می‌کند.
+  - `preferredSize` برگشت `Size.fromHeight(kToolbarHeight)`.
+
+استفاده شده: `SearchPage`، `Navigator`, `flutter/material.dart`.
+
+**فایل**: lib/widgets/youtube_player_widget.dart
+- `YoutubePlayerWidget` (StatefulWidget): wrapper حول `youtube_player_flutter`.
+  - پارامترها: `videoId`, `onPlayerStateCreated` (تا state بیرونی کنترلر را دریافت کند), `onFullScreenChange`.
+- `YoutubePlayerWidgetState`:
+  - `_initializeController()` : ساخت `YoutubePlayerController` با `YoutubePlayerFlags` (autoPlay=true و ...).
+  - `initState()` : مقداردهی کنترلر و فراخوانی `widget.onPlayerStateCreated(this)`.
+  - متدهای کمکی: `pause()`, `seekTo(Duration)`, `getCurrentPosition()`.
+  - `build()` : از `YoutubePlayerBuilder` استفاده می‌کند، مدیریت ورود و خروج Fullscreen و ارسال callback به والد.
+  - `deactivate()` : متوقف کردن پخش. `dispose()` : آزادسازی کنترلر.
+
+استفاده شده: `package:youtube_player_flutter/youtube_player_flutter.dart`.
+
+**فایل**: lib/widgets/video_info_section.dart
+- `VideoInfoSection` (StatelessWidget): نمایش عنوان و اطلاعات ویدیو، تعداد بازدید و زمان انتشار، و یک `ListTile` برای اطلاعات کانال (آواتار، نام کانال، دکمه اشتراک).
+  - `onChannelTap` برای رفتن به صفحه کانال پاس داده می‌شود.
+
+استفاده شده: `VideoModel`, `flutter/material.dart`.
+
+**فایل**: lib/widgets/comments_section.dart
+- `CommentsSection` (StatelessWidget): نمایش لیست کامنت‌ها یا نسخهٔ جمع‌شده.
+  - پارامترها: `comments`, `isLoading`, `onCommentsTap`, `isCommentsExpanded`, `onClose`.
+  - اگر `isLoading` باشد نشانگر بارگذاری نمایش داده می‌شود.
+  - متدهای خصوصی ساخت ویجت‌های مختلف: `_buildCollapsedComment`, `_buildExpandedComments`, `_buildHeader`, `_buildTabs`, `_buildTab`, `_buildCommentItem`, `_buildAddComment`.
+  - `_buildCommentItem` از `timeago` برای تبدیل `publishedAt` به متن "x minutes ago" استفاده می‌کند.
+
+استفاده شده: `timeago` پکیج (`package:timeago/timeago.dart`).
+
+**فایل**: lib/widgets/categorywise_widget.dart
+- `CategoryWise` (StatelessWidget): نمایش یک ListView افقی از `FilterChip` ها برای دسته‌ها؛ انتخاب یک دسته با `onCategorySelected` به والد اطلاع داده می‌شود.
+
+استفاده شده: `flutter/material.dart`.
+
+**فایل**: lib/screens/video_page.dart
+- `VideoPage` (StatefulWidget) و `VideoPageState`:
+  - فیلدها: `_apiService`, `_recommendedVideos`, `_isLoading`, `_comments`, `_playerState`, `_isCommentLoading`, `_isCommentsExpanded`, `_isFullScreen`.
+  - `initState()` فراخوانی `_loadComments()` و `_loadRecommendedVideos()`.
+  - `_toggleComments()` : تغییر وضعیت نمایش کامنت‌ها.
+  - `_loadComments()` : بارگذاری کامنت‌ها از سرویس و به‌روزرسانی وضعیت بارگذاری.
+  - `_loadRecommendedVideos()` : درخواست ویدیوهای پیشنهادی بر اساس عنوان ویدیو.
+  - `build()` : زمانی که در حالت FullScreen است فقط پلیر نمایش داده می‌شود، در حالت معمول پلیر بالا، اطلاعات ویدیو، کامنت‌ها و ویدیوهای پیشنهادی نمایش داده می‌شوند. هنگام رفتن به صفحه کانال یا ویدیوهای دیگر، `_playerState.pause()` فراخوانی می‌شود.
+
+استفاده شده: `YoutubeApiService`, `VideoModel`, `YoutubePlayerWidget`, `CommentsSection`, `VideoInfoSection`, `VideoListWidget`.
+
+**فایل**: lib/screens/search_page.dart
+- `SearchPage` (StatefulWidget) و `SearchPageState`:
+  - کنترلر متن `_searchController`، سرویس `_apiService`, وضعیت `_isLoading`, نتیجه `_searchResults`.
+  - `_performSearch(String query)` : فراخوانی `fetchVideos(query: query)` و ذخیره نتایج.
+  - `build()` : `AppBar` با `TextField` برای جستجو و نمایش `VideoListWidget` با نتایج.
+
+استفاده شده: `Helper.handleRequest`, `YoutubeApiService`, `VideoListWidget`.
+
+**فایل**: lib/screens/home_page.dart
+- `HomePage` (StatefulWidget) و `HomePageState`:
+  - فیلدها: `selectedCategoryIndex`, `_apiService`, `_isLoading`, `_isLoadingMore`, `_videos`, `_categories`, `_scrollController`.
+  - `initState()` : بارگذاری اولیه ویدیوها و افزودن listener به اسکرول.
+  - `_onScroll()` : تشخیص رسیدن به انتهای لیست و فراخوانی `_loadMoreVideos()`.
+  - `_loadVideos()` و `_loadMoreVideos()` : فراخوانی سرویس برای بار اول و برای صفحات بعدی (با استفاده از `nextPageToken`).
+  - `build()` : ساخت صفحه اصلی شامل `YoutubeAppbar`, `CategoryWise`, `RefreshIndicator`+`CustomScrollView` و `BottomNavigationBarWidget`.
+
+استفاده شده: `RefreshIndicator`، `CustomScrollView`، مدیریت pagination با `_apiService.nextPageToken`.
+
+**فایل**: lib/screens/channel_page.dart
+- `ChannelPage` (StatefulWidget) و `ChannelPageState` با `SingleTickerProviderStateMixin`:
+  - فیلدها: `_apiService`, `_channel`, `_videos`, `_isLoading`, `_tabController`.
+  - `initState()` : ایجاد `TabController` و فراخوانی `_loadChannelData()`.
+  - `_loadChannelData()` : گرفتن جزئیات کانال و ویدیوهای کانال با `YoutubeApiService` و به‌روزرسانی وضعیت.
+  - `build()` : در حالت بارگذاری نشانگر، در صورت خطا پیام خطا و در حالت موفق نمایش بنر کانال، آواتار، توضیحات، دکمه‌های Subscribe/Join، `TabBar` و یک لیست از ویدیوها (`_buildVideoList`).
+
+استفاده شده: `TabController`, `NestedScrollView`, `TabBar`, `TabBarView`.
+
+
+نکات کلی و کتابخانه‌های استفاده‌شده در پروژه:
+- Flutter core: `flutter/material.dart`, `flutter/services.dart`.
+- HTTP requests: `package:http/http.dart` برای GET به YouTube Data API.
+- پلیر یوتیوب: `package:youtube_player_flutter/youtube_player_flutter.dart` برای نمایش و کنترل ویدیوها.
+- زمان نسبی: `package:timeago/timeago.dart` برای نمایش "x minutes ago" برای کامنت‌ها.
+- معماری: مدل‌سازی ساده با کلاس‌های مدل (`VideoModel`, `ChannelModel`)، سرویس API (`YoutubeApiService`)، و ویجت‌های مجزا برای بخش‌های مختلف UI.
+
+مشکلات/بهبودهای پیشنهادی (کوتاه):
+- امنیت: حذف یا امن‌سازی `API key` (نباید در سورس قرار گیرد).
+- باگ‌های احتمالی: typo در URLهای API (`pageTpken` به جای `pageToken` و نبود `=` هنگام اضافه کردن pageToken) که pagination را خراب می‌کند.
+- `VideoModel.fromJson` در صورت نبود `contentDetails['duration']` مقدار `null` برمی‌گرداند؛ بهتر است مدل حتی بدون duration هم ساخته شود یا duration پیش‌فرض تنظیم شود.
+- نام‌فایل‌ها و کلاس‌ها چند جای typo دارند (`heper.dart`, `botttom_navigation_bar.dart`) — بهتر است اصلاح شوند برای خوانایی و استاندارد بودن.
+
+پایان گزارش. فایل `functions_summary.txt` ایجاد شد.
